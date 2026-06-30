@@ -73,7 +73,7 @@ namespace PromoOS
 
         // POST /tasks
         [HttpPost]
-        public async Task<ActionResult<TaskItem>> Create(TaskItem newTask, CancellationToken cancellationToken)
+        public async Task<ActionResult<TaskItem>> Create(TaskItemCreateDto newTask, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(newTask.Title) || newTask.Title.Length > 200)
             {
@@ -85,11 +85,19 @@ namespace PromoOS
                 return BadRequest("Invalid priority value.");
             }
 
-            newTask.CreatedAt = DateTime.UtcNow;
-            await dbContext.TaskItems.AddAsync(newTask, cancellationToken);
+            var newTaskItem = new TaskItem
+            {
+                Id = Guid.NewGuid(),
+                Title = newTask.Title,
+                Priority = newTask.Priority,
+                IsCompleted = false,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            await dbContext.TaskItems.AddAsync(newTaskItem, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
 
-            return CreatedAtAction(nameof(GetAll), newTask); //Note: Should be GetById but an extra endpoint wont fit the requirements
+            return CreatedAtAction(nameof(GetAll), newTaskItem); //Note: Should be GetById but an extra endpoint wont fit the requirements
         }
 
         [HttpPut("{id}/complete")]
@@ -97,7 +105,7 @@ namespace PromoOS
         {
             var record = await dbContext.TaskItems.FirstOrDefaultAsync(x => x.Id == id);
             if (record == null) return NotFound();
-            if (record.IsCompleted) return BadRequest("Already completed"); //Note: Not sure if BadRequest should be used here
+            if (record.IsCompleted) return Conflict("Task is already completed");
 
             if (string.IsNullOrEmpty(rowVersionStr) || !uint.TryParse(rowVersionStr, out uint originalVersion))
                 return BadRequest("X-Row-Version header is required and must be a valid version number.");
@@ -159,6 +167,12 @@ namespace PromoOS
         Low, Medium, High
     }
 
+    public class TaskItemCreateDto
+    {
+        public required string Title { get; set; }
+        public Priority Priority { get; set; } = Priority.Medium;
+    }
+
     public class TaskItem
     {
         public Guid Id { get; set; }
@@ -204,7 +218,6 @@ namespace PromoOS
         public async Task StopAsync(CancellationToken cancellationToken)
         {
             await publisher.DrainAsync(TimeSpan.FromSeconds(5));
-            await publisher.DisposeAsync();
             logger.LogInformation("RabbitMQ shutdown complete.");
         }
     }
